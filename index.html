@@ -26,6 +26,9 @@ button.b:hover,label.b:hover{background:#26324f;border-color:#41527f;box-shadow:
 button.b:disabled{opacity:.35;cursor:default;box-shadow:none}
 button.danger{color:#ff8e8e;border-color:#5a2c36}
 header label{color:var(--mut)}
+.primary{background:linear-gradient(135deg,#c0394d,#8f2d4a)!important;border-color:#e0607a!important;color:#fff!important;font-weight:600}.primary:hover{box-shadow:0 0 16px #c0394d88!important}
+.sstate{font-size:12px;padding:2px 9px;border-radius:20px;border:1px solid var(--line);color:var(--mut)}.sstate.dirty{color:var(--gold);border-color:#6b5a2e}.sstate.ok{color:#7fe0a1;border-color:#2e6b49}
+#sharebox{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:50}#sharebox.on{display:flex}#sharebox div{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;width:min(560px,92vw);box-shadow:0 20px 60px #000}#sharebox p{margin:0 0 10px;color:var(--mut)}#sharebox input{margin-bottom:10px}
 .brandlogos{display:flex;align-items:center;gap:12px}.brandlogos img{height:40px;display:block}#lgDV{background:#fff;padding:5px 9px;border-radius:9px;height:30px}
 select,input[type=number],input[type=text]{border:1px solid var(--line);border-radius:8px;padding:5px 7px;background:#101626;color:var(--ink);width:100%}
 select option{background:#101626}
@@ -77,13 +80,16 @@ footer{padding:6px 16px;background:#101627;border-top:1px solid var(--line);colo
     <button data-v="v2d">2D plan</button><button data-v="split" class="on">2D + 3D</button><button data-v="v3d">3D view</button>
   </div>
   <span class="sp"></span>
+  <button class="b primary" id="saveBtn" title="Ctrl+S">💾 Save layout</button><span class="sstate" id="saveState"></span>
+  <button class="b" id="shareBtn" title="Copy a link that opens this exact layout">🔗 Share link</button>
+  <button class="b" id="loadSaved" title="Go back to the last saved layout">Last saved</button>
   <button class="b" id="undo" title="Ctrl+Z">↶ Undo</button>
   <button class="b" id="redo" title="Ctrl+Y">↷ Redo</button>
   <label>Snap <select id="snap" style="width:auto"><option value="0">off</option><option value="10">10 mm</option><option value="50" selected>50 mm</option><option value="99">99 mm</option><option value="495">495 mm</option></select></label>
   <button class="b" id="exp2d">PNG 2D</button>
   <button class="b" id="exp3d">PNG 3D</button>
-  <button class="b" id="expJson">Save .json</button>
-  <label class="b">Open .json<input type="file" id="impJson" accept=".json" hidden></label>
+  <button class="b" id="expJson">Export .json</button>
+  <label class="b">Import .json<input type="file" id="impJson" accept=".json" hidden></label>
   <button class="b" id="reset">Reset layout</button>
 </header>
 <main>
@@ -120,6 +126,7 @@ footer{padding:6px 16px;background:#101627;border-top:1px solid var(--line);colo
   <span class="legend"><i></i>SO TERROIRS addition to Package B (TCS plan)</span>
   <span>Furniture modelled on the TCS catalogue (FX27 Package Plan / Equipment Rental). Base plan: TCS Package B (2 booths) rotated 90° for the open corner E (right) + N (top). Changes are kept in this browser.</span>
 </footer>
+<div id="sharebox"><div><p id="shareMsg"></p><input type="text" id="shareUrl" readonly><button class="b primary" id="shareCopy">Copy link</button> <button class="b" id="shareClose">Close</button></div></div>
 
 <script>
 /* ============================ MODÈLE ============================ */
@@ -184,8 +191,9 @@ function baseLayout(){
   O('glass',495,2722,0),
   O('counter',1560,2722,0,{add:1}),
   O('counter',4877,2722,0,{add:1}),
-  O('display',5692,2722,0),
+  O('display',4135,2722,0),
   O('sign',2968,2970,0),
+  {type:'counter',x:2475,y:248,rot:180,w:990,d:495,h:1000,e:0,color:'#f3f4f5',label:'Additional\nCounter',add:1},
   O('tableset',4948,988,0,{occ:[1,0,0,1]}),
   O('tableset',3177,1562,0,{add:1,occ:[1,0,0,1]}),
   O('outlet',149,898,0,{label:''}),O('outlet',4948,100,0)
@@ -197,6 +205,8 @@ function baseLayout(){
  m.forEach((x,i)=>x.id=i+1);
  return {mods:m,walls:{L:1,B:1,T:0,R:0},carpet:'#cfd4dc',next:m.length+1};
 }
+const KS='foodex27_booth_saved_v2';
+let savedJson=null,savedAt=null;try{savedJson=localStorage.getItem(KS);savedAt=localStorage.getItem(KS+'_t')}catch(e){}
 let S=load()||baseLayout();
 let sel=null, hist=[], hi=-1;
 function load(){try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.mods)return s}catch(e){}return null}
@@ -358,11 +368,22 @@ function buildStatic(){
  $('walls').innerHTML=[['L','Left (neighbour M21)'],['B','Bottom (neighbour J20)'],['T','Top (aisle)'],['R','Right (aisle)']].map(([k,l])=>`<label class="chk"><input type="checkbox" data-w="${k}"><span>${l}</span></label>`).join('');
  $('walls').querySelectorAll('input').forEach(i=>i.onchange=()=>{S.walls[i.dataset.w]=i.checked?1:0;commit()});
 }
+function updSave(){const el=document.getElementById('saveState');if(!el)return;const d=JSON.stringify(S)!==savedJson;el.className='sstate '+(d?'dirty':'ok');el.textContent=savedJson==null?'● Not saved yet':d?'● Unsaved changes':'✓ Saved '+savedAt}
+function saveLayout(){savedJson=JSON.stringify(S);savedAt=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});try{localStorage.setItem(KS,savedJson);localStorage.setItem(KS+'_t',savedAt)}catch(e){}updSave()}
+const b64u=b=>{let t='';for(let i=0;i<b.length;i++)t+=String.fromCharCode(b[i]);return btoa(t).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
+const unb64u=t=>Uint8Array.from(atob(t.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+async function encLayout(){const j=JSON.stringify(S),raw=new TextEncoder().encode(j);if(window.CompressionStream){const cs=new CompressionStream('deflate-raw'),w=cs.writable.getWriter();w.write(raw);w.close();return 'z'+b64u(new Uint8Array(await new Response(cs.readable).arrayBuffer()))}return 'j'+b64u(raw)}
+async function decLayout(t){const b=unb64u(t.slice(1));if(t[0]==='z'){const ds=new DecompressionStream('deflate-raw'),w=ds.writable.getWriter();w.write(b);w.close();return JSON.parse(new TextDecoder().decode(await new Response(ds.readable).arrayBuffer()))}return JSON.parse(new TextDecoder().decode(b))}
 function full(){
  $('walls').querySelectorAll('input').forEach(i=>i.checked=!!S.walls[i.dataset.w]);
  $('carpet').value=S.carpet||'#cfd4dc';
- render2d();props();list();stat();upBtns();emit('full',false);
+ render2d();props();list();stat();upBtns();updSave();emit('full',false);
 }
+$('saveBtn').onclick=saveLayout;
+$('loadSaved').onclick=()=>{if(savedJson==null){alert('Nothing saved yet');return}S=JSON.parse(savedJson);sel=null;commit()};
+$('shareBtn').onclick=async()=>{const u=location.href.split('#')[0]+'#L='+await encLayout();$('shareUrl').value=u;$('shareMsg').textContent='Anyone opening this link sees this exact layout (their own edits stay in their browser).';$('sharebox').classList.add('on');$('shareUrl').select();try{await navigator.clipboard.writeText(u);$('shareMsg').textContent='Link copied. Anyone opening it sees this exact layout (their own edits stay in their browser).'}catch(e){}};
+$('shareCopy').onclick=async()=>{$('shareUrl').select();try{await navigator.clipboard.writeText($('shareUrl').value);$('shareCopy').textContent='Copied ✓'}catch(e){document.execCommand&&document.execCommand('copy')}};
+$('shareClose').onclick=()=>{$('sharebox').classList.remove('on');$('shareCopy').textContent='Copy link'};
 $('carpet').oninput=e=>{S.carpet=e.target.value;render2d();emit('prop',false)};
 $('carpet').onchange=()=>commit();
 undo.onclick=()=>{if(hi>0){hi--;restore(hist[hi]);upBtns()}};
@@ -385,6 +406,7 @@ document.addEventListener('keydown',e=>{
  const m=get(sel),k=e.key;
  if((e.ctrlKey||e.metaKey)&&k.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo.click():undo.click();return}
  if((e.ctrlKey||e.metaKey)&&k.toLowerCase()==='y'){e.preventDefault();redo.click();return}
+ if((e.ctrlKey||e.metaKey)&&k.toLowerCase()==='s'){e.preventDefault();saveLayout();return}
  if(!m)return;
  if(k==='Delete'||k==='Backspace'){e.preventDefault();del(m.id)}
  else if(k==='Escape')select(null);
@@ -394,6 +416,7 @@ document.addEventListener('keydown',e=>{
 });
 window.App={LOGO,ZONES,NEIGH,get S(){return S},get sel(){return sel},select,onChange,sn,get,commit,render2d,props,STAND,WALLH,TYPES,Z};
 buildStatic();snapshot();full();
+(async()=>{const m=location.hash.match(/^#L=(.+)$/);if(!m)return;try{const j=await decLayout(m[1]);if(!j.mods)throw 0;S=j;S.walls=S.walls||{L:1,B:1,T:0,R:0};S.next=S.next||Math.max(0,...S.mods.map(x=>x.id))+1;sel=null;history.replaceState(null,'',location.pathname+location.search);commit()}catch(e){}})();
 requestAnimationFrame(()=>{fit()});
 setTimeout(fit,100);
 </script>
